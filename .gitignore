@@ -4,3 +4,6 @@
 # Secrets - never commit these
 .env
 *.env.local
+
+# Claude Code personal settings
+.claude/settings.local.json
