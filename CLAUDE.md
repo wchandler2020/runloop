@@ -23,6 +23,7 @@ Monorepo: backend/ (Spring Boot), mobile/ (Expo/React Native), docs/adr/ (decisi
 7. Do not add a dependency without asking first and explaining why.
 8. Never touch `.env` or any secrets.
 9. When we make a design decision, remind me to record it in docs/adr/.
+10. If you start the app to verify something, stop it before you finish.
 
 ## Current status
 Step 0 (setup) in progress. See docs/adr/ for decisions made so far.
