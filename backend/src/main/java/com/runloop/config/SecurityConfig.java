@@ -30,6 +30,7 @@ public class SecurityConfig {
 			.authorizeHttpRequests(auth -> auth
 				.requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
 				.requestMatchers(HttpMethod.POST, "/api/auth/register").permitAll()
+				.requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
 				// Spring forwards errors (e.g. 400) to /error; keep them from turning into 401
 				.requestMatchers("/error").permitAll()
 				.anyRequest().authenticated())
