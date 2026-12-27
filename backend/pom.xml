@@ -42,6 +42,11 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security</artifactId>
 		</dependency>
+		<!-- JWT signing/verification (Nimbus) and the bearer-token filter, used from step 1.4c -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+		</dependency>
 		<!-- Bean Validation (@Valid, @Email) for request bodies, used from step 1.4b-2 -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
