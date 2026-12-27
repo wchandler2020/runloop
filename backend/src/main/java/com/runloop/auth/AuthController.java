@@ -44,11 +44,25 @@ public class AuthController {
 		}
 	}
 
+	/** Body of POST /api/auth/login. No @Email/@Size: a bad value just fails as invalid credentials. */
+	public record LoginRequest(@NotBlank String email, @NotBlank String password) {
+	}
+
+	/** OAuth2-style token response; expiresIn is in seconds. */
+	public record LoginResponse(String accessToken, String tokenType, long expiresIn) {
+	}
+
 	// 201 without a Location header: there is no GET /api/users/{id} to point to yet
 	@PostMapping("/register")
 	@ResponseStatus(HttpStatus.CREATED)
 	public UserResponse register(@Valid @RequestBody RegisterRequest request) {
 		User user = authService.register(request.email(), request.password(), request.displayName());
 		return UserResponse.from(user);
+	}
+
+	@PostMapping("/login")
+	public LoginResponse login(@Valid @RequestBody LoginRequest request) {
+		AuthService.LoginResult result = authService.login(request.email(), request.password());
+		return new LoginResponse(result.accessToken(), "Bearer", result.expiresInSeconds());
 	}
 }

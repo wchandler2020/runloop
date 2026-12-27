@@ -3,6 +3,8 @@ package com.runloop.auth;
 import com.runloop.user.User;
 import com.runloop.user.UserRepository;
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -11,8 +13,8 @@ import org.springframework.web.server.ResponseStatusException;
 import org.hibernate.exception.ConstraintViolationException;
 
 /**
- * Account rules: normalize email, reject duplicates, hash the password, save.
- * Knows nothing about JSON; AuthController handles HTTP.
+ * Account rules: register (normalize email, reject duplicates, hash, save) and
+ * login (check credentials, issue a token). Knows nothing about JSON; AuthController handles HTTP.
  */
 @Service
 public class AuthService {
@@ -20,12 +22,54 @@ public class AuthService {
 	// BCrypt only uses the first 72 bytes, and Spring Security throws past that
 	private static final int BCRYPT_MAX_BYTES = 72;
 
+	// Same answer for unknown email and wrong password, so login can't reveal which emails exist
+	private static final String INVALID_CREDENTIALS = "Invalid email or password";
+
+	/** What a successful login produces; AuthController turns it into JSON. */
+	public record LoginResult(String accessToken, long expiresInSeconds) {
+	}
+
 	private final UserRepository userRepository;
 	private final PasswordEncoder passwordEncoder;
+	private final TokenService tokenService;
 
-	public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+	// A real BCrypt hash of a random password, made with the same encoder (same cost) as real
+	// hashes. Login checks unknown emails against it so they take as long as known ones.
+	private final String dummyHash;
+
+	public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder, TokenService tokenService) {
 		this.userRepository = userRepository;
 		this.passwordEncoder = passwordEncoder;
+		this.tokenService = tokenService;
+		this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
+	}
+
+	/**
+	 * Checks email and password and issues a token. Any failure is the same 401,
+	 * whether the email is unknown or the password is wrong.
+	 */
+	public LoginResult login(String email, String password) {
+		String normalizedEmail = User.normalizeEmail(email);
+
+		// Registration never accepts more than 72 bytes, so no account can have this password.
+		// Checking first also avoids BCrypt's IllegalArgumentException (a 500).
+		if (password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES) {
+			throw invalidCredentials();
+		}
+
+		Optional<User> user = userRepository.findByEmail(normalizedEmail);
+		// Unknown email: still run BCrypt (against the dummy hash) so both paths take about the same time
+		String hash = user.map(User::getPasswordHash).orElse(dummyHash);
+		boolean passwordMatches = passwordEncoder.matches(password, hash);
+
+		if (user.isEmpty() || !passwordMatches) {
+			throw invalidCredentials();
+		}
+		return new LoginResult(tokenService.issue(user.get()), tokenService.ttl().toSeconds());
+	}
+
+	private static ResponseStatusException invalidCredentials() {
+		return new ResponseStatusException(HttpStatus.UNAUTHORIZED, INVALID_CREDENTIALS);
 	}
 
 	/**

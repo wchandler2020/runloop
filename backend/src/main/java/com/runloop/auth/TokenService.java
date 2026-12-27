@@ -31,6 +31,11 @@ public class TokenService {
 		this.ttl = ttl;
 	}
 
+	/** How long issued tokens are valid (jwt.ttl). The one place that owns the lifetime. */
+	public Duration ttl() {
+		return ttl;
+	}
+
 	/** Returns the compact token string ("header.payload.signature"). */
 	public String issue(User user) {
 		Instant now = Instant.now();
