@@ -1,12 +1,11 @@
 package com.runloop.auth;
 
 import com.runloop.user.User;
+import com.runloop.user.UserResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import java.time.Instant;
-import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -34,14 +33,6 @@ public class AuthController {
 			// max 72: BCrypt ignores input past 72 bytes (AuthService also checks bytes)
 			@NotBlank @Size(min = 8, max = 72) String password,
 			@NotBlank @Size(max = 50) String displayName) {
-	}
-
-	/** What clients see of a user. Deliberately has no password hash field. */
-	public record UserResponse(UUID id, String email, String displayName, Instant createdAt) {
-
-		static UserResponse from(User user) {
-			return new UserResponse(user.getId(), user.getEmail(), user.getDisplayName(), user.getCreatedAt());
-		}
 	}
 
 	/** Body of POST /api/auth/login. No @Email/@Size: a bad value just fails as invalid credentials. */
