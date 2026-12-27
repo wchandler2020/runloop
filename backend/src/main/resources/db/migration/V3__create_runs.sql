@@ -13,7 +13,6 @@ CREATE TABLE runs (
     CONSTRAINT runs_distance_nonnegative CHECK (distance_m >= 0)
 );
 
--- TODO(human): two indexes
 -- "My runs, newest first"; also serves the user_id lookups that ON DELETE CASCADE does
 CREATE INDEX runs_user_started_idx on runs(user_id, started_at DESC);
 -- Spatial index for future "runs near here" / "routes crossing this area" queries
