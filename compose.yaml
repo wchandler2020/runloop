@@ -7,13 +7,30 @@ services:
       POSTGRES_USER: runloop             # username
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}   # read from .env
     ports:
-      - "5433:5432"                      # your Mac's port : container's port
+      - "127.0.0.1:5433:5432"            # only this Mac (not the Wi-Fi) : container's port
     volumes:
       - db-data:/var/lib/postgresql/data # keeps data when the container restarts
     healthcheck:                         # Docker checks the DB is ready to accept connections
       test: ["CMD-SHELL", "pg_isready -U runloop -d runloop"]
       interval: 5s
       retries: 10
+
+  graphhopper:
+    # No official image exists; this is the community image GraphHopper's README links to.
+    # Pinned by tag and digest, because a tag can be rebuilt.
+    image: israelhikingmap/graphhopper:11.0@sha256:e77e14e48ea69ea7bb0eb71ddc9d583e5ce85dd295475572371f72ed4880a1ff
+    container_name: runloop-graphhopper
+    environment:
+      JAVA_OPTS: "-Xmx4g -Xms1g"         # importing Illinois needs ~4 GB; serving needs less
+    # Imports the map on the first start, then reuses /data/graph-cache (starts in seconds).
+    # -o must match graph.location in graphhopper/config.yml: the start script always
+    # sets the cache path itself and would otherwise use /data/default-gh.
+    command: ["-c", "/config/config.yml", "-o", "/data/graph-cache"]
+    ports:
+      - "127.0.0.1:8989:8989"            # only this Mac; the admin port 8990 is not published
+    volumes:
+      - ./graphhopper/config.yml:/config/config.yml:ro
+      - ./graphhopper/data:/data         # .pbf in, graph cache out (both gitignored)
 
 volumes:
   db-data:

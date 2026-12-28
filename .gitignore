@@ -5,5 +5,10 @@
 .env
 *.env.local
 
+# GraphHopper map data and built graph: large and re-creatable, never commit
+graphhopper/data/
+*.osm.pbf
+graph-cache/
+
 # Claude Code personal settings
 .claude/settings.local.json

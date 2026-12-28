@@ -1,0 +1,61 @@
+# GraphHopper 11.0 config for local development (mounted by compose.yaml).
+# Based on GraphHopper's config-example.yml; only what Runloop needs.
+graphhopper:
+  # Paths inside the container (compose.yaml mounts ./graphhopper/data at /data).
+  # Both keys must exist here: the image's start script overrides graph.location with
+  # -Ddw... (from its -o flag, default /data/default-gh), and that override only took
+  # effect once the key was present. So compose.yaml passes -o with this same path.
+  datareader.file: /data/illinois-latest.osm.pbf
+  graph.location: /data/graph-cache
+
+  # Running = walking/running paths: sidewalks, park paths and steps allowed, motorways blocked.
+  # foot.json is built into GraphHopper. foot_elevation.json is left out: it needs SRTM
+  # elevation downloads (graph.elevation.provider), which we don't use yet.
+  profiles:
+    - name: foot
+      custom_model_files: [foot.json]
+
+  # No speed mode (CH): algorithm=round_trip only works with a flexible solver, and CH's isn't one.
+  profiles_ch: []
+
+  # Hybrid mode (LM, landmarks): speeds up routing and is a flexible solver, so round trips work.
+  profiles_lm:
+    - profile: foot
+
+  # The values foot.json reads, stored per road segment at import
+  graph.encoded_values: foot_access, foot_priority, foot_average_speed, foot_road_access, hike_rating, mtb_rating, country, road_class
+
+  # Required by GraphHopper 11. Road types skipped at import: nobody can run on them,
+  # so leaving them out only makes the graph smaller. Footways, paths and steps stay in.
+  import.osm.ignored_highways: motorway, construction
+
+  # Drop tiny disconnected islands of paths so a start point never snaps onto one
+  prepare.min_network_size: 200
+  prepare.subnetworks.threads: 1
+
+  # Don't snap a start point onto a tunnel, bridge or ferry
+  routing.snap_preventions_default: tunnel, bridge, ferry
+  routing.non_ch.max_waypoint_distance: 1000000
+
+  graph.dataaccess.default_type: RAM_STORE
+
+server:
+  application_connectors:
+    - type: http
+      port: 8989
+      # All interfaces *inside* the container, so Docker's port mapping can reach it.
+      # compose.yaml publishes it on 127.0.0.1 only.
+      bind_host: 0.0.0.0
+      max_request_header_size: 50k
+  request_log:
+    appenders: []
+  admin_connectors:
+    - type: http
+      port: 8990
+      bind_host: localhost
+
+logging:
+  appenders:
+    - type: console
+      time_zone: UTC
+      log_format: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
