@@ -1,6 +1,7 @@
 package com.runloop.run;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.runloop.geo.GeoJsonLineString;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMax;
@@ -10,11 +11,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.locationtech.jts.geom.Coordinate;
-import org.locationtech.jts.geom.LineString;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.domain.Sort;
@@ -110,18 +109,6 @@ public class RunController {
 			RunResponse summary = RunResponse.from(run);
 			return new RunDetailResponse(summary.id(), summary.startedAt(), summary.endedAt(), summary.distanceM(),
 					summary.durationSeconds(), GeoJsonLineString.from(run.getRoute()));
-		}
-	}
-
-	/** A GeoJSON LineString geometry: {"type":"LineString","coordinates":[[lon, lat], ...]}. */
-	public record GeoJsonLineString(String type, List<double[]> coordinates) {
-
-		static GeoJsonLineString from(LineString route) {
-			List<double[]> positions = new ArrayList<>();
-			for (Coordinate c : route.getCoordinates()) {
-				positions.add(new double[] { c.x, c.y });
-			}
-			return new GeoJsonLineString("LineString", positions);
 		}
 	}
 
