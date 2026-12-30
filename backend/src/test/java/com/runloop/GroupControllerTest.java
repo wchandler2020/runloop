@@ -194,6 +194,32 @@ class GroupControllerTest {
 		return problem;
 	}
 
+	/** The token stays valid (no DB lookup, ADR 0011); only the account is gone. */
+	private void deleteAccount(String email) {
+		userRepository.delete(userRepository.findByEmail(email).orElseThrow());
+	}
+
+	@Test
+	void createWithTokenOfDeletedUserReturns401() throws Exception {
+		deleteAccount("owner@x.com");
+
+		// The INSERT into run_groups violates run_groups_owner_id_fkey
+		postAs(owner, "/api/groups", "{\"name\":\"Lakefront Crew\"}")
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.detail").value("User no longer exists"));
+	}
+
+	@Test
+	void joinWithTokenOfDeletedUserReturns401() throws Exception {
+		String code = JsonPath.read(createGroup(owner, "Lakefront Crew"), "$.inviteCode");
+		deleteAccount("friend@x.com");
+
+		// The code is found; the INSERT into group_members violates group_members_user_id_fkey
+		join(friend, code)
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.detail").value("User no longer exists"));
+	}
+
 	@Test
 	void malformedIdReturns400() throws Exception {
 		getAs(owner, "/api/groups/not-a-uuid").andExpect(status().isBadRequest());
