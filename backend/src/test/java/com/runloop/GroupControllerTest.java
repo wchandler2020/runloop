@@ -11,11 +11,23 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.runloop.group.InviteCodes;
+import com.runloop.group.LeaderboardWeek;
+import com.runloop.group.LeaderboardWeek.Range;
+import com.runloop.group.LeaderboardWeek.Which;
+import com.runloop.run.Run;
+import com.runloop.run.RunRepository;
 import com.runloop.user.UserRepository;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.GeometryFactory;
+import org.locationtech.jts.geom.PrecisionModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -41,6 +53,11 @@ class GroupControllerTest {
 
 	@Autowired
 	private UserRepository userRepository;
+
+	@Autowired
+	private RunRepository runRepository;
+
+	private static final GeometryFactory GPS = new GeometryFactory(new PrecisionModel(), 4326);
 
 	private String owner;
 	private String friend;
@@ -98,6 +115,7 @@ class GroupControllerTest {
 		mockMvc.perform(post("/api/groups").contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"X\"}"))
 			.andExpect(status().isUnauthorized());
 		mockMvc.perform(get("/api/groups/" + UUID.randomUUID())).andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/api/groups/" + UUID.randomUUID() + "/leaderboard")).andExpect(status().isUnauthorized());
 	}
 
 	@Test
@@ -253,5 +271,102 @@ class GroupControllerTest {
 
 		leaveAs(friend, groupId).andExpect(status().isNotFound());
 		leaveAs(friend, UUID.randomUUID().toString()).andExpect(status().isNotFound());
+	}
+
+	// ---- leaderboard ----
+
+	/** The real current or previous week, as the app computes it (real clock, Chicago). */
+	private static Range realWeek(Which which) {
+		return LeaderboardWeek.of(Clock.systemUTC(), ZoneId.of("America/Chicago"), which);
+	}
+
+	/** A ~1 km, 10-minute run for this account, saved directly (run upload is tested elsewhere). */
+	private void runFor(String email, Instant startedAt) {
+		UUID userId = userRepository.findByEmail(email).orElseThrow().getId();
+		runRepository.save(new Run(userId, startedAt, startedAt.plus(Duration.ofMinutes(10)),
+				GPS.createLineString(new Coordinate[] {
+						new Coordinate(-73.9665, 40.7812), new Coordinate(-73.9665, 40.7902) })));
+	}
+
+	/** A group owned by owner with friend in it; returns its id. */
+	private String groupWithFriend() throws Exception {
+		String created = createGroup(owner, "Lakefront Crew");
+		join(friend, JsonPath.read(created, "$.inviteCode")).andExpect(status().isOk());
+		return JsonPath.read(created, "$.id");
+	}
+
+	@Test
+	void leaderboardDefaultsToTheCurrentWeekWithoutEmails() throws Exception {
+		String groupId = groupWithFriend();
+		Range week = realWeek(Which.CURRENT);
+		// One minute into the week: always inside it, whenever the test runs
+		runFor("friend@x.com", week.start().plus(Duration.ofMinutes(1)));
+
+		String body = getAs(owner, "/api/groups/" + groupId + "/leaderboard")
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.timeZone").value("America/Chicago"))
+			.andExpect(jsonPath("$.rows.length()").value(2))
+			.andExpect(jsonPath("$.rows[0].rank").value(1))
+			.andExpect(jsonPath("$.rows[0].displayName").value("Friend"))
+			.andExpect(jsonPath("$.rows[0].runCount").value(1))
+			.andExpect(jsonPath("$.rows[0].userId").exists())
+			.andExpect(jsonPath("$.rows[1].rank").value(2))
+			.andExpect(jsonPath("$.rows[1].displayName").value("Owner"))
+			.andExpect(jsonPath("$.rows[1].runCount").value(0))
+			.andExpect(jsonPath("$.rows[1].totalDistanceM").value(0.0))
+			.andReturn().getResponse().getContentAsString();
+
+		assertEquals(week.start(), Instant.parse(JsonPath.read(body, "$.weekStart")));
+		assertEquals(week.end(), Instant.parse(JsonPath.read(body, "$.weekEnd")));
+		double friendMetres = JsonPath.read(body, "$.rows[0].totalDistanceM");
+		assertEquals(1000, friendMetres, 5);
+		assertFalse(body.contains("@x.com"), "no email may appear in the response: " + body);
+		assertFalse(body.contains("email"), "no email field may appear in the response: " + body);
+	}
+
+	@Test
+	void weekParameterIgnoresCase() throws Exception {
+		String groupId = groupWithFriend();
+		Range previous = realWeek(Which.PREVIOUS);
+		runFor("owner@x.com", previous.start().plus(Duration.ofDays(1))); // last week only
+
+		for (String value : new String[] { "previous", "PREVIOUS", "Previous" }) {
+			String body = getAs(friend, "/api/groups/" + groupId + "/leaderboard?week=" + value)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.rows[0].displayName").value("Owner"))
+				.andExpect(jsonPath("$.rows[0].runCount").value(1))
+				.andReturn().getResponse().getContentAsString();
+			assertEquals(previous.start(), Instant.parse(JsonPath.read(body, "$.weekStart")), value);
+		}
+		for (String value : new String[] { "current", "CURRENT" }) {
+			getAs(friend, "/api/groups/" + groupId + "/leaderboard?week=" + value)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.rows[0].runCount").value(0)); // last week's run isn't this week's
+		}
+	}
+
+	@Test
+	void unknownWeekReturns400EvenForOutsiders() throws Exception {
+		String groupId = JsonPath.read(createGroup(owner, "Lakefront Crew"), "$.id");
+
+		for (String value : new String[] { "bogus", "next", "currentt", "0" }) {
+			getAs(owner, "/api/groups/" + groupId + "/leaderboard?week=" + value)
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.status").value(400)); // a ProblemDetail, like every other error
+		}
+		// Checked before membership: a 400 says nothing about whether the group exists
+		getAs(friend, "/api/groups/" + groupId + "/leaderboard?week=bogus").andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void leaderboardOutsiderGets404WithTheSameBodyAsDetailsForARandomId() throws Exception {
+		String groupId = JsonPath.read(createGroup(owner, "Lakefront Crew"), "$.id");
+
+		Map<String, Object> leaderboard = problemWithoutInstance(getAs(friend, "/api/groups/" + groupId + "/leaderboard"));
+		Map<String, Object> details = problemWithoutInstance(getAs(friend, "/api/groups/" + UUID.randomUUID()));
+
+		// LeaderboardService writes its own 404; it must stay identical to GroupService's
+		assertEquals(404, leaderboard.get("status"));
+		assertEquals(details, leaderboard);
 	}
 }

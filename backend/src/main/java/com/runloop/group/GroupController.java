@@ -2,12 +2,16 @@ package com.runloop.group;
 
 import com.runloop.group.GroupMember.Role;
 import com.runloop.group.GroupMemberRepository.MemberView;
+import com.runloop.group.GroupMemberRepository.LeaderboardRow;
 import com.runloop.group.GroupService.GroupDetails;
+import com.runloop.group.LeaderboardService.Leaderboard;
+import com.runloop.group.LeaderboardWeek.Which;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -18,8 +22,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * HTTP side of run groups. Every endpoint needs a bearer token (deny by default), and the
@@ -30,9 +36,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class GroupController {
 
 	private final GroupService groupService;
+	private final LeaderboardService leaderboardService;
 
-	public GroupController(GroupService groupService) {
+	public GroupController(GroupService groupService, LeaderboardService leaderboardService) {
 		this.groupService = groupService;
+		this.leaderboardService = leaderboardService;
 	}
 
 	/** Body of POST /api/groups. The DB CHECK run_groups_name_length backs this up. */
@@ -70,6 +78,29 @@ public class GroupController {
 	public record GroupDetailsResponse(GroupResponse group, List<MemberResponse> members) {
 	}
 
+	/** One leaderboard row: display name only, no emails (5b decision). Ties share a rank. */
+	public record LeaderboardRowResponse(long rank, UUID userId, String displayName, double totalDistanceM,
+			long runCount) {
+
+		static LeaderboardRowResponse from(LeaderboardRow r) {
+			return new LeaderboardRowResponse(r.getRank(), r.getUserId(), r.getDisplayName(), r.getTotalDistanceM(),
+					r.getRunCount());
+		}
+	}
+
+	/**
+	 * GET /api/groups/{id}/leaderboard: the week [weekStart, weekEnd) and its ranked rows.
+	 * timeZone (an IANA ID) says where Monday 00:00 was measured, so the app can label the week.
+	 */
+	public record LeaderboardResponse(Instant weekStart, Instant weekEnd, String timeZone,
+			List<LeaderboardRowResponse> rows) {
+
+		static LeaderboardResponse from(Leaderboard board) {
+			return new LeaderboardResponse(board.week().start(), board.week().end(), board.zone().getId(),
+					board.rows().stream().map(LeaderboardRowResponse::from).toList());
+		}
+	}
+
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
 	public GroupResponse create(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CreateGroupRequest request) {
@@ -96,6 +127,31 @@ public class GroupController {
 		GroupDetails details = groupService.details(id, me);
 		return new GroupDetailsResponse(GroupResponse.from(details.group(), me),
 				details.members().stream().map(MemberResponse::from).toList());
+	}
+
+	/**
+	 * This week's (or last week's) leaderboard, only for members: outsiders get the same 404
+	 * as details(). ?week=current|previous, any case, default current; anything else is 400.
+	 * The week is parsed first, so a bad parameter is 400 whether or not the caller is a member.
+	 */
+	@GetMapping("/{id}/leaderboard")
+	public LeaderboardResponse leaderboard(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+			@RequestParam(defaultValue = "current") String week) {
+		Which which = parseWeek(week);
+		return LeaderboardResponse.from(leaderboardService.leaderboard(id, userId(jwt), which));
+	}
+
+	/**
+	 * The ?week= value as a Which. A String, not an enum parameter, because Spring's enum
+	 * binding is case-sensitive: ?week=current would not match CURRENT (5c decision).
+	 */
+	static Which parseWeek(String week) {
+		return switch (week.toLowerCase(Locale.ROOT)) {
+			case "current" -> Which.CURRENT;
+			case "previous" -> Which.PREVIOUS;
+			default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+					"week must be \"current\" or \"previous\"");
+		};
 	}
 
 	/** Leave the group. "me" in the path: a user can only remove themselves. */
