@@ -32,6 +32,53 @@ public interface GroupMemberRepository extends JpaRepository<GroupMember, UUID> 
 			order by m.joinedAt, m.userId""")
 	List<MemberView> findMemberViews(@Param("groupId") UUID groupId);
 
+	/**
+	 * A group's leaderboard for one week: every member, with their total distance and run
+	 * count for runs that started in [start, end), ranked by distance. One query, aggregated
+	 * by Postgres. Native SQL for RANK() and because runs are joined by id, not by mapping.
+	 *
+	 * - LEFT JOIN, with the time window in its ON clause: members with no runs that week stay,
+	 *   at 0 m and 0 runs. In WHERE, the window would drop them (r.started_at is NULL there).
+	 * - COUNT(r.id), not COUNT(*): a member with no runs still has one joined row, all NULLs.
+	 * - RANK(): ties share a rank and leave a gap (1, 1, 3). Within a rank, by display name,
+	 *   then user id, so the order never depends on the plan Postgres picks.
+	 * - Runs from before the member joined count (5c decision): joined_at is not checked.
+	 * - Display names only, never emails. Each member's runs come from runs_user_started_idx.
+	 *
+	 * Aliases are quoted so Postgres keeps their case and they match the getters below.
+	 */
+	@Query(nativeQuery = true, value = """
+			SELECT RANK() OVER (ORDER BY COALESCE(SUM(r.distance_m), 0) DESC) AS "rank",
+			       m.user_id                     AS "userId",
+			       u.display_name                AS "displayName",
+			       COALESCE(SUM(r.distance_m), 0) AS "totalDistanceM",
+			       COUNT(r.id)                   AS "runCount"
+			FROM group_members m
+			JOIN users u ON u.id = m.user_id
+			LEFT JOIN runs r ON r.user_id = m.user_id
+			                AND r.started_at >= :start
+			                AND r.started_at < :end
+			WHERE m.group_id = :groupId
+			GROUP BY m.user_id, u.display_name
+			ORDER BY "rank", u.display_name, m.user_id""")
+	List<LeaderboardRow> findLeaderboard(@Param("groupId") UUID groupId, @Param("start") Instant start,
+			@Param("end") Instant end);
+
+	/** One leaderboard row, read from the native query's aliases. */
+	interface LeaderboardRow {
+
+		Long getRank();
+
+		UUID getUserId();
+
+		String getDisplayName();
+
+		Double getTotalDistanceM();
+
+		Long getRunCount();
+
+	}
+
 	/** Closed projection: only these columns are read, like RunRepository.RunSummary. */
 	interface MemberView {
 
