@@ -136,6 +136,20 @@ public class GroupService {
 		return new GroupDetails(group, memberRepository.findMemberViews(groupId));
 	}
 
+	/**
+	 * The user leaves the group. Not a member (or no such group): the same 404 as details().
+	 * The owner can't leave: the group would have no owner (and run_groups.owner_id would
+	 * still point at them). Ownership transfer comes later (ADR 0017).
+	 */
+	public void leave(UUID groupId, UUID userId) {
+		GroupMember membership = memberRepository.findByGroupIdAndUserId(groupId, userId)
+				.orElseThrow(GroupService::groupNotFound);
+		if (membership.getRole() == Role.OWNER) {
+			throw new ResponseStatusException(HttpStatus.CONFLICT, "The owner can't leave the group");
+		}
+		memberRepository.delete(membership);
+	}
+
 	private static ResponseStatusException groupNotFound() {
 		return new ResponseStatusException(HttpStatus.NOT_FOUND, "Group not found");
 	}
