@@ -55,7 +55,7 @@ export class ApiError extends Error {
  *  3. Spring Boot's /error JSON on an unexpected 500: {"timestamp","status","error","path"}.
  */
 async function toApiError(res: Response): Promise<ApiError> {
-    // Read the body ONCE, as text; res.json() would crash on the empty 401 body.
+  // Read the body ONCE, as text; res.json() would crash on the empty 401 body.
   let body: Record<string, unknown> = {};
   try {
     const text = await res.text();
@@ -97,26 +97,46 @@ async function request<T>(path: string, { method = 'GET', body, token }: Request
   // Only calls that pass a token send one: a stale token would turn login/register into 401 (ADR 0011).
   if (token) headers.Authorization = `Bearer ${token}`;
 
+  // One timeout for the whole call: connecting, the headers AND reading the body.
+  // The timer is cleared only in the outer finally, after the body has been read.
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  let res: Response;
   try {
-    res = await fetch(BASE_URL + path, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: controller.signal,
-    });
-  } catch (e) {
-    // No response at all: wrong IP, different Wi-Fi, backend stopped, firewall, or the timeout.
-    const timedOut = e instanceof Error && e.name === 'AbortError';
-    throw new ApiError(0, timedOut ? 'The server took too long to answer' : "Can't reach the server", BASE_URL);
+    let res: Response;
+    try {
+      res = await fetch(BASE_URL + path, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: controller.signal,
+      });
+    } catch (e) {
+      // No response at all: wrong IP, different Wi-Fi, backend stopped, firewall, or the timeout.
+      throw noResponse(e);
+    }
+
+    if (!res.ok) throw await toApiError(res);
+
+    try {
+      return (await res.json()) as T;
+    } catch (e) {
+      // The body stalled past the timeout, or a 2xx that isn't JSON (e.g. a Wi-Fi login
+      // page answering 200 with HTML): still an ApiError, never a raw SyntaxError.
+      if (isAbort(e)) throw noResponse(e);
+      throw new ApiError(res.status, 'Unexpected response from the server', undefined);
+    }
   } finally {
     clearTimeout(timer);
   }
+}
 
-  if (!res.ok) throw await toApiError(res);
-  return (await res.json()) as T;
+function isAbort(e: unknown): boolean {
+  return e instanceof Error && e.name === 'AbortError';
+}
+
+// status 0: no usable response (unreachable, or the timeout fired). detail names the URL tried.
+function noResponse(e: unknown): ApiError {
+  return new ApiError(0, isAbort(e) ? 'The server took too long to answer' : "Can't reach the server", BASE_URL);
 }
 
 /** POST /api/auth/register: 201 with the new user. Returns no token; log in afterwards. */
