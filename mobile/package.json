@@ -5,6 +5,7 @@
   "dependencies": {
     "@expo/log-box": "^58.0.16",
     "@expo/metro-runtime": "~58.0.19",
+    "@rn-primitives/label": "~1.5.2",
     "@rn-primitives/slot": "~1.5.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
