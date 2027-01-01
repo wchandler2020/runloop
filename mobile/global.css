@@ -1,3 +1,37 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/*
+ * Runloop theme: the single source for colors. Light mode only for now (dark mode is a later step).
+ * Values are "H S% L%" without hsl(): tailwind.config.js wraps them as hsl(var(--name)),
+ * which also allows opacity like bg-primary/50.
+ * Token names follow React Native Reusables, so its components pick these up unchanged.
+ * Neutral greys are Reusables' defaults (baseColor "neutral").
+ */
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 0 0% 3.9%;
+
+    --primary: 201 96% 32%;
+    --primary-foreground: 0 0% 98%;
+
+    --secondary: 0 0% 96.1%;
+    --secondary-foreground: 0 0% 9%;
+    --muted: 0 0% 96.1%;
+    --muted-foreground: 0 0% 45.1%;
+    --accent: 0 0% 96.1%;
+    --accent-foreground: 0 0% 9%;
+
+    /* Errors: field messages under inputs, destructive buttons */
+    --destructive: 0 84.2% 60.2%;
+
+    --border: 0 0% 89.8%;
+    --input: 0 0% 89.8%;
+    --ring: 0 0% 63%;
+
+    /* Corner radius: rounded-lg = this, rounded-md = 2px less, rounded-sm = 4px less */
+    --radius: 0.625rem;
+  }
+}

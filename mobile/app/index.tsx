@@ -1,14 +1,21 @@
 import { Text, View } from 'react-native';
 
-// The "/" route. Go/no-go check for NativeWind in Expo Go (6a-3b): plain Tailwind classes,
-// deliberately loud so it's obvious on the phone. 6a-3c switches to the theme's colors.
-// The white square is h-10 w-10: 40 x 40 points if inlineRem 16 works (35 if it fell back to 14).
+// The "/" route, now styled only with theme tokens (6a-3c): if a color or size is
+// off, fix it in global.css / tailwind.config.js, not here.
+// The session and sign-in screens (6a-4, 6a-5) replace this placeholder.
 export default function Home() {
   return (
-    <View className="flex-1 items-center justify-center gap-3 bg-blue-600 p-6">
-      <Text className="text-3xl font-bold text-white">Runloop</Text>
-      <Text className="text-base text-blue-100">NativeWind is working.</Text>
-      <View className="h-10 w-10 rounded-md bg-white" />
+    <View className="flex-1 justify-center gap-field bg-background p-screen">
+      <Text className="text-3xl font-bold text-primary">Runloop</Text>
+      <Text className="text-base text-foreground">Theme tokens are working.</Text>
+      <Text className="text-sm text-muted-foreground">Muted text, for hints and captions.</Text>
+      <Text className="text-sm text-destructive">Error text, for field messages.</Text>
+      <View className="h-11 items-center justify-center rounded-md bg-primary">
+        <Text className="text-base font-medium text-primary-foreground">A primary surface</Text>
+      </View>
+      <View className="h-10 justify-center rounded-md border border-input px-3">
+        <Text className="text-base text-muted-foreground">An input-style border</Text>
+      </View>
     </View>
   );
 }
